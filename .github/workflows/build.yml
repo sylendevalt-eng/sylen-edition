@@ -1,0 +1,75 @@
+name: Build the game
+on:
+  push:
+    branches: [game]
+    paths-ignore: ['README.md']
+  workflow_dispatch:
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: windows, os: windows-2022}
+          - {target: linux, os: ubuntu-24.04}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 300
+    defaults: {run: {shell: bash}}
+    env:
+      ASSETS: 9300719cb261d23f72344807055be6d109c9949c
+      ART: 429ab728b19272dca834c83d97b1646455b22579
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the original game's files (used only while building)
+        run: |
+          get() { git init -q "$1"; git -C "$1" remote add origin "https://github.com/FunkinCrew/$2"; git -C "$1" fetch -q --depth 1 origin "$3"; git -C "$1" checkout -q FETCH_HEAD; rm -rf "$1/.git"; }
+          get assets Funkin.assets $ASSETS
+          get art Funkin.art $ART
+      - uses: krdlab/setup-haxe@v1
+        with: {haxe-version: 4.3.7}
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ libx11-dev libxi-dev libxext-dev libxinerama-dev libxrandr-dev libgl-dev libgl1-mesa-dev libasound2-dev libpulse-dev libvlc-dev libvlccore-dev
+      - name: Library tools
+        run: |
+          haxelib --global setup "$HOME/haxelib" || haxelib setup "$HOME/haxelib"
+          haxelib --never --global git haxelib https://github.com/FunkinCrew/haxelib.git funkin-patches --skip-dependencies
+          haxelib --never --global git hmm https://github.com/FunkinCrew/hmm funkin-patches
+          haxelib --never newrepo
+      - uses: actions/cache@v4
+        id: libs
+        with:
+          path: .haxelib
+          key: libs-${{ runner.os }}-${{ hashFiles('hmm.json') }}
+      - if: steps.libs.outputs.cache-hit != 'true'
+        run: haxelib --global run hmm install -q
+      - uses: actions/cache@v4
+        with:
+          path: hxcache
+          key: cpp-${{ runner.os }}-${{ github.sha }}
+          restore-keys: cpp-${{ runner.os }}-
+      - name: Build
+        run: |
+          export HXCPP_COMPILE_CACHE="$PWD/hxcache" HXCPP_CACHE_MB=4096
+          if command -v cygpath >/dev/null; then HXCPP_COMPILE_CACHE=$(cygpath -m "$HXCPP_COMPILE_CACHE"); fi
+          touch .env
+          (cd .haxelib/hxcpp/git/tools/hxcpp && haxe compile.hxml)
+          haxelib run lime build ${{ matrix.target }} -release
+      - name: Collect the program (not the original game's files)
+        run: |
+          cd export/release/${{ matrix.target }}/bin
+          ls -la
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          find . -maxdepth 1 -type f -exec cp {} "$GITHUB_WORKSPACE/out/" \;
+          for d in manifest plugins; do [ -d $d ] && cp -r $d "$GITHUB_WORKSPACE/out/"; done
+          cd "$GITHUB_WORKSPACE/out"; [ -f Funkin.exe ] && mv Funkin.exe "Sylen Edition.exe"; ls -la
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sylen-edition-${{ matrix.target }}
+          path: out

@@ -249,12 +249,12 @@ class ChartEditorMeasureTicks extends FlxTypedSpriteGroup<FlxSprite>
    */
   public function updateDividerWidth():Void
   {
-    for (divider in measureDividers)
+    measureDividers.forEach(function(divider:FlxSprite)
     {
       divider.setGraphicSize(ChartEditorState.GRID_SIZE * ChartEditorThemeHandler.TOTAL_COLUMN_COUNT,
         ChartEditorThemeHandler.MEASURE_TICKS_MEASURE_WIDTH);
       divider.updateHitbox();
-    }
+    });
   }
 
   function makeMeasureDivider():FlxSprite

@@ -5,8 +5,8 @@ on:
     paths-ignore: ['README.md']
   workflow_dispatch:
 concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
+  group: build-${{ github.sha }}
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:

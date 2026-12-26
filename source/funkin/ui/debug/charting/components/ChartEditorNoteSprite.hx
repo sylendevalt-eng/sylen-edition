@@ -171,7 +171,7 @@ class ChartEditorNoteSprite extends FlxSprite
       {
         own = '${prefix}white ${data.prefix}';
       }
-      var name:String = 'tap${SongNoteData.buildDirectionName(i)}$suffix';
+      var name:String = 'tap${SongNoteData.buildDirectionName(funkin.play.notes.KeyLayout.dataOf(0, i))}$suffix';
       if (own.indexOf('white ') >= 0) paintedAnimations.push(name);
       this.animation.addByPrefix(name, own, data.frameRate, data.looped, data.flipX, data.flipY);
     }

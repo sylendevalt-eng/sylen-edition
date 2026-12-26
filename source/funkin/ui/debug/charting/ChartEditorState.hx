@@ -5606,9 +5606,10 @@ class ChartEditorState extends UIState // UIState derives from MusicBeatState
           }
           noteData.time = cursorSnappedMs;
 
-          gridGhostNote.visible = isColumnUsed(cursorGridPos, cursorSnappedMs);
           gridGhostNote.noteData = noteData;
           gridGhostNote.updateNotePosition(renderedNotes);
+          // Setting the note data shows it, so this has to be last.
+          gridGhostNote.visible = isColumnUsed(cursorGridPos, cursorSnappedMs);
 
           targetCursorMode = Cell;
         }

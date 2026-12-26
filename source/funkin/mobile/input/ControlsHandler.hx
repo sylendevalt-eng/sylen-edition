@@ -87,7 +87,7 @@ class ControlsHandler
     for (hint in hitbox.members)
     {
       @:privateAccess
-      switch (hint.noteDirection)
+      switch (hint.noteDirection.base)
       {
         case NoteDirection.LEFT:
           controls.forEachBound(Control.NOTE_LEFT, function(action:FlxActionDigital, state:FlxInputState):Void
@@ -109,6 +109,7 @@ class ControlsHandler
           {
             addButton(action, hint, state, cachedInput);
           });
+        default:
       }
     }
   }

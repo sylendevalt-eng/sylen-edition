@@ -690,6 +690,8 @@ class FunkinHitbox extends FlxTypedSpriteGroup<FunkinHint>
           width,
           height
         ];
+      default:
+        [];
     }
   }
 

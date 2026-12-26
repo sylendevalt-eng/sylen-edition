@@ -15,7 +15,10 @@ import funkin.util.SortUtil;
 import funkin.util.GRhythmUtil;
 import funkin.play.notes.notekind.NoteKind;
 import funkin.play.notes.notekind.NoteKindManager;
+import flixel.FlxSprite;
+import flixel.math.FlxMath;
 import flixel.math.FlxPoint;
+import funkin.play.notes.KeyLayout.KeyChange;
 #if mobile
 import funkin.mobile.input.ControlsHandler;
 import funkin.mobile.ui.FunkinHitbox.FunkinHitboxControlSchemes;
@@ -45,6 +48,38 @@ class Strumline extends FlxSpriteGroup
   static final INITIAL_OFFSET:Float = -0.275 * STRUMLINE_SIZE;
   static final NUDGE:Float = 2.0;
   public static final KEY_COUNT:Int = 4;
+
+  /**
+   * The number of keys during the song. Normal songs have only one entry. Set it with `setKeyChanges`.
+   */
+  public var keyChanges(default, null):Array<KeyChange> = [{time: Math.NEGATIVE_INFINITY, count: 4, glide: 0.0}];
+
+  /**
+   * How far the middle of the arrows moves to the right in songs with more than four keys, so all of them fit on the screen.
+   */
+  public var extraKeysShift:Float = 0.0;
+
+  /**
+   * How many keys there are right now.
+   */
+  public var keyCount(get, never):Int;
+
+  function get_keyCount():Int
+  {
+    return keyChanges[keyIndex].count;
+  }
+
+  /**
+   * Whether this song ever has a different number of keys than normal.
+   */
+  public var hasExtraKeys(default, null):Bool = false;
+
+  // The change the arrows are moving to (or already arrived at), and how far they are, from 0 to 1.
+  var keyIndex:Int = 0;
+  var keyProgress:Float = 1.0;
+
+  // When the last note before each change is over.
+  var keyRests:Array<Float> = [Math.NEGATIVE_INFINITY];
   static final NOTE_SPLASH_CAP:Int = 6;
 
   var renderDistanceMs(get, never):Float;
@@ -271,11 +306,7 @@ class Strumline extends FlxSpriteGroup
       this.strumlineNotes.add(child);
     }
 
-    this.heldKeys = [];
-    for (i in 0...KEY_COUNT)
-    {
-      this.heldKeys[i] = [];
-    }
+    clearHeldKeys();
 
     strumlineScale.set(1, 1);
 
@@ -314,13 +345,14 @@ class Strumline extends FlxSpriteGroup
   {
     if (strumlineScale == null) strumlineScale = new FlxCallbackPoint(strumlineScaleCallback);
 
-    return KEY_COUNT * Strumline.NOTE_SPACING * noteSpacingScale * strumlineScale.x;
+    return keyCount * KeyLayout.scale(keyCount) * Strumline.NOTE_SPACING * noteSpacingScale * strumlineScale.x;
   }
 
   override public function update(elapsed:Float):Void
   {
     super.update(elapsed);
 
+    if (hasExtraKeys) updateKeyLayout();
     updateNotes();
 
     #if FEATURE_GHOST_TAPPING
@@ -490,7 +522,7 @@ class Strumline extends FlxSpriteGroup
     strumlineNotes.forEach(function(note:StrumlineNote):Void
     {
       var styleScale = noteStyle.getStrumlineScale();
-      note.scale.set(styleScale * scale.x, styleScale * scale.y);
+      note.scale.set(styleScale * scale.x * note.laneScale, styleScale * scale.y * note.laneScale);
     });
     setNoteSpacing(noteSpacingScale);
   }
@@ -503,11 +535,10 @@ class Strumline extends FlxSpriteGroup
   {
     noteSpacingScale = multiplier;
 
-    for (i in 0...KEY_COUNT)
+    for (note in this.strumlineNotes.members)
     {
-      var direction = Strumline.DIRECTIONS[i];
-      var note = getByDirection(direction);
-      note.x = getXPos(DIRECTIONS[i]) + this.strumlineNotes.x;
+      if (note == null) continue;
+      note.x = getArrowXPos(note.direction) + this.strumlineNotes.x;
       note.x += INITIAL_OFFSET;
       note.y = this.strumlineNotes.y;
       noteStyle.applyStrumlineOffsets(note);
@@ -614,7 +645,8 @@ class Strumline extends FlxSpriteGroup
       if (!customPositionData) note.y = this.y
         - INITIAL_OFFSET
         + GRhythmUtil.getNoteY(note.strumTime, scrollSpeed, isDownscroll, conductorInUse)
-        + note.yOffset;
+        + note.yOffset
+        + note.laneOffset;
 
       // If the note is miss
       var isOffscreen:Bool = isDownscroll ? note.y > FlxG.height : note.y < -note.height;
@@ -771,9 +803,10 @@ class Strumline extends FlxSpriteGroup
       }
     } // Update rendering of pressed keys.
 
-    for (dir in DIRECTIONS)
+    for (arrow in this.strumlineNotes.members)
     {
-      if (isKeyHeld(dir) && getByDirection(dir).getCurrentAnimation() == 'static')
+      var dir:NoteDirection = arrow.direction;
+      if (isKeyHeld(dir) && arrow.getCurrentAnimation() == 'static')
       {
         playPress(dir);
       }
@@ -901,11 +934,11 @@ class Strumline extends FlxSpriteGroup
       cover.kill();
     }
 
-    heldKeys = [[], [], [], []];
+    clearHeldKeys();
 
-    for (dir in DIRECTIONS)
+    for (arrow in this.strumlineNotes.members)
     {
-      playStatic(dir);
+      playStatic(arrow.direction);
     }
     resetScrollSpeed();
 
@@ -928,6 +961,7 @@ class Strumline extends FlxSpriteGroup
 
     // Sort the notes by strumtime.
     this.noteData.insertionSort(compareNoteData.bind(FlxSort.ASCENDING));
+    findKeyRests();
   }
 
   /**
@@ -1012,7 +1046,12 @@ class Strumline extends FlxSpriteGroup
    */
   public function getByDirection(direction:NoteDirection):StrumlineNote
   {
-    return getByIndex(DIRECTIONS.indexOf(direction));
+    for (arrow in this.strumlineNotes.members)
+    {
+      if (arrow != null && arrow.direction == direction) return arrow;
+    }
+    // An arrow this song doesn't have. The normal one like it always exists.
+    return getByIndex(KeyLayout.baseOf(direction));
   }
 
   /**
@@ -1084,14 +1123,18 @@ class Strumline extends FlxSpriteGroup
     {
       splash.play(direction);
 
+      final laneSize:Float = keyScaleAt(conductorInUse.songPosition);
+
       splash.x = this.x;
-      splash.x += getXPos(direction);
+      splash.x += getLaneXPos(direction, conductorInUse.songPosition);
       splash.x += INITIAL_OFFSET;
-      splash.x += noteStyle.getSplashOffsets()[0] * splash.scale.x;
+      splash.x += noteStyle.getSplashOffsets()[0] * splash.normalScale;
 
       splash.y = this.y;
       splash.y -= INITIAL_OFFSET;
-      splash.y += noteStyle.getSplashOffsets()[1] * splash.scale.y;
+      splash.y += noteStyle.getSplashOffsets()[1] * splash.normalScale;
+
+      if (hasExtraKeys) shrinkAround(splash, splash.normalScale, laneSize, this.x + getLaneXPos(direction, conductorInUse.songPosition));
 
       splash.graphic.destroyOnNoUse = false;
     }
@@ -1117,7 +1160,7 @@ class Strumline extends FlxSpriteGroup
       cover.playStart();
 
       cover.x = this.x;
-      cover.x += getXPos(holdNote.noteDirection);
+      cover.x += getLaneXPos(holdNote.noteDirection, holdNote.strumTime);
       cover.x += STRUMLINE_SIZE / 2;
       cover.x -= cover.width / 2;
       cover.x += noteStyle.getHoldCoverOffsets()[0] * cover.scale.x;
@@ -1128,6 +1171,9 @@ class Strumline extends FlxSpriteGroup
       cover.y += STRUMLINE_SIZE / 2;
       cover.y += noteStyle.getHoldCoverOffsets()[1] * cover.scale.y;
       cover.y += -96; // hardcoded adjustment, because we are evil.
+
+      if (hasExtraKeys) shrinkAround(cover.glow, cover.normalScale, keyScaleAt(holdNote.strumTime),
+        this.x + getLaneXPos(holdNote.noteDirection, holdNote.strumTime));
     }
   }
 
@@ -1162,11 +1208,20 @@ class Strumline extends FlxSpriteGroup
       noteSprite.scale.scale(trueScale.x, trueScale.y);
       noteSprite.updateHitbox();
 
+      if (hasExtraKeys)
+      {
+        final laneSize:Float = keyScaleAt(note.time);
+        noteSprite.laneScale = laneSize;
+        noteSprite.laneOffset = noteSprite.height * (1 - laneSize) / 2;
+        noteSprite.scale.scale(laneSize, laneSize);
+        noteSprite.updateHitbox();
+      }
+
       noteSprite.direction = note.getDirection();
       noteSprite.noteData = note;
 
       noteSprite.x = this.x;
-      noteSprite.x += getXPos(DIRECTIONS[note.getDirection() % KEY_COUNT]);
+      noteSprite.x += getLaneXPos(note.getDirection(), note.time);
       noteSprite.x -= (noteSprite.width - Strumline.STRUMLINE_SIZE) / 2; // Center it
       noteSprite.x -= NUDGE;
       noteSprite.y = -9999;
@@ -1195,6 +1250,7 @@ class Strumline extends FlxSpriteGroup
       if (noteKindStyle == null) noteKindStyle = NoteKindManager.getNoteStyle(note.kind, null);
       if (noteKindStyle == null) noteKindStyle = this.noteStyle;
 
+      holdNoteSprite.laneScale = hasExtraKeys ? keyScaleAt(note.time) : 1.0;
       holdNoteSprite.setupHoldNoteGraphic(noteKindStyle);
 
       holdNoteSprite.parentStrumline = this;
@@ -1209,7 +1265,7 @@ class Strumline extends FlxSpriteGroup
       holdNoteSprite.alpha = 1.0;
 
       holdNoteSprite.x = this.x;
-      holdNoteSprite.x += getXPos(DIRECTIONS[note.getDirection() % KEY_COUNT]);
+      holdNoteSprite.x += getLaneXPos(note.getDirection(), note.time);
       holdNoteSprite.x += STRUMLINE_SIZE / 2;
       holdNoteSprite.x -= holdNoteSprite.width / 2;
       holdNoteSprite.y = -9999;
@@ -1349,6 +1405,180 @@ class Strumline extends FlxSpriteGroup
       default:
         -pos * 2;
     }
+  }
+
+  // ----- Songs with more than four keys, see `KeyLayout` -----
+
+  function clearHeldKeys():Void
+  {
+    this.heldKeys = [
+      for (i in 0...KeyLayout.TOTAL) []
+    ];
+  }
+
+  /**
+   * Sets how many keys there are during the song. Call it before the song starts.
+   * @param changes See `KeyLayout.readChanges`.
+   */
+  public function setKeyChanges(changes:Array<KeyChange>):Void
+  {
+    if (changes == null || changes.length == 0) return;
+    keyChanges = changes;
+    keyIndex = 0;
+    keyProgress = 1.0;
+    hasExtraKeys = changes.length > 1 || changes[0].count != KEY_COUNT;
+    findKeyRests();
+
+    // The four normal arrows always stay first, so scripts can still find them there.
+    for (change in changes)
+    {
+      for (direction in KeyLayout.order(change.count))
+      {
+        if (this.strumlineNotes.members.find((arrow) -> arrow.direction == direction) != null) continue;
+        var arrow:StrumlineNote = new StrumlineNote(noteStyle, isPlayer, direction);
+        arrow.y = 0;
+        this.strumlineNotes.add(arrow);
+      }
+    }
+    placeArrows();
+  }
+
+  /**
+   * How big notes are at this moment of the song, compared to a normal song.
+   */
+  public function keyScaleAt(time:Float):Float
+  {
+    return hasExtraKeys ? KeyLayout.scale(KeyLayout.countAt(keyChanges, time)) : 1.0;
+  }
+
+  /**
+   * How many keys the player has to use right now. It changes between the last note before a change and the first one after it.
+   */
+  public function getInputKeyCount(time:Float):Int
+  {
+    var index:Int = 0;
+    while (index + 1 < keyChanges.length)
+    {
+      final next:Float = keyChanges[index + 1].time;
+      if (time < Math.max(next - Constants.HIT_WINDOW_MS, (Math.max(keyRests[index + 1], next - Constants.HIT_WINDOW_MS * 2) + next) / 2)) break;
+      index++;
+    }
+    return keyChanges[index].count;
+  }
+
+  /**
+   * The X position of a note in the strumline, at the moment of the song it has to be hit.
+   */
+  public function getLaneXPos(direction:NoteDirection, time:Float):Float
+  {
+    if (!hasExtraKeys) return getXPos(direction);
+    return getCountXPos(direction, KeyLayout.countAt(keyChanges, time));
+  }
+
+  function getCountXPos(direction:NoteDirection, count:Int):Float
+  {
+    if (count == KEY_COUNT) return getXPos(direction);
+    var place:Int = KeyLayout.place(count, direction);
+    if (place < 0) place = KeyLayout.place(count, direction.base);
+    if (place < 0) place = 0;
+    final spacing:Float = Strumline.NOTE_SPACING * noteSpacingScale * strumlineScale.x;
+    return (KEY_COUNT - 1) / 2 * spacing + extraKeysShift + (place - (count - 1) / 2) * spacing * KeyLayout.scale(count);
+  }
+
+  function getArrowXPos(direction:NoteDirection):Float
+  {
+    if (!hasExtraKeys) return getXPos(direction);
+    final now:Int = keyChanges[keyIndex].count;
+    final before:Int = keyIndex > 0 ? keyChanges[keyIndex - 1].count : now;
+    final isNow:Bool = KeyLayout.place(now, direction) >= 0;
+    final wasBefore:Bool = KeyLayout.place(before, direction) >= 0;
+    if (keyProgress >= 1 || !wasBefore) return getCountXPos(direction, now);
+    if (!isNow) return getCountXPos(direction, before);
+    return FlxMath.lerp(getCountXPos(direction, before), getCountXPos(direction, now), keyProgress);
+  }
+
+  function getArrowScale(direction:NoteDirection):Float
+  {
+    final now:Int = keyChanges[keyIndex].count;
+    final before:Int = keyIndex > 0 ? keyChanges[keyIndex - 1].count : now;
+    final sizeNow:Float = KeyLayout.place(now, direction) >= 0 ? KeyLayout.scale(now) : 0.0;
+    if (keyProgress >= 1) return sizeNow;
+    return FlxMath.lerp(KeyLayout.place(before, direction) >= 0 ? KeyLayout.scale(before) : 0.0, sizeNow, keyProgress);
+  }
+
+  // Puts every arrow where it belongs, for the current moment.
+  function placeArrows():Void
+  {
+    for (arrow in this.strumlineNotes.members)
+    {
+      arrow.laneScale = getArrowScale(arrow.direction);
+    }
+    // This also places them, and makes them the right size.
+    strumlineScaleCallback(strumlineScale);
+
+    if (keyCount != KEY_COUNT || keyChanges.length > 1)
+    {
+      final spacing:Float = Strumline.NOTE_SPACING * noteSpacingScale * strumlineScale.x;
+      final count:Int = keyCount;
+      final wide:Float = count * KeyLayout.scale(count) * spacing + BACKGROUND_PAD * 2;
+      final normal:Float = KEY_COUNT * Strumline.NOTE_SPACING + BACKGROUND_PAD * 2;
+      this.background.setGraphicSize(wide, FlxG.height);
+      this.background.updateHitbox();
+      this.background.x = this.x - BACKGROUND_PAD + (count == KEY_COUNT ? 0 : extraKeysShift + (normal - wide) / 2);
+    }
+  }
+
+  // Moves the arrows when the number of keys changes. They arrive right when the first new note does.
+  function updateKeyLayout():Void
+  {
+    final now:Float = conductorInUse.songPosition;
+    var index:Int = KeyLayout.indexAt(keyChanges, now);
+    var progress:Float = 1.0;
+    if (index + 1 < keyChanges.length)
+    {
+      final next:KeyChange = keyChanges[index + 1];
+      final start:Float = Math.max(next.time - next.glide * Constants.MS_PER_SEC, keyRests[index + 1]);
+      if (now > start && next.time > start)
+      {
+        index++;
+        progress = FlxEase.quadInOut((now - start) / (next.time - start));
+      }
+    }
+    if (index == keyIndex && progress == keyProgress) return;
+    keyIndex = index;
+    keyProgress = progress;
+    placeArrows();
+  }
+
+  // Finds out when the last note before each change is over, so the arrows don't move while it can still be hit.
+  function findKeyRests():Void
+  {
+    keyRests = [
+      for (change in keyChanges) Math.NEGATIVE_INFINITY
+    ];
+    if (!hasExtraKeys || noteData == null) return;
+    for (i in 1...keyChanges.length)
+    {
+      final time:Float = keyChanges[i].time;
+      for (note in noteData)
+      {
+        if (note == null || note.time >= time - 1) continue;
+        final end:Float = Math.min(note.time + note.length, time);
+        if (end > keyRests[i]) keyRests[i] = end;
+      }
+    }
+  }
+
+  // Makes a splash or cover smaller, while the middle of the arrow stays the middle of the effect.
+  function shrinkAround(sprite:FlxSprite, normalScale:Float, size:Float, laneX:Float):Void
+  {
+    // Where the middle of the picture is with its normal size.
+    sprite.scale.set(normalScale, normalScale);
+    final middleX:Float = sprite.x - sprite.offset.x + sprite.origin.x;
+    final middleY:Float = sprite.y - sprite.offset.y + sprite.origin.y;
+    sprite.x += (laneX + STRUMLINE_SIZE / 2 - middleX) * (1 - size);
+    sprite.y += (this.y + STRUMLINE_SIZE / 2 - middleY) * (1 - size);
+    sprite.scale.set(normalScale * size, normalScale * size);
   }
 
   /**

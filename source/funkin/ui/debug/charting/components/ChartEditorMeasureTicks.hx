@@ -244,6 +244,19 @@ class ChartEditorMeasureTicks extends FlxTypedSpriteGroup<FlxSprite>
     return measureNumber;
   }
 
+  /**
+   * Makes the lines between the measures as wide as the grid. Needed when the number of keys changes.
+   */
+  public function updateDividerWidth():Void
+  {
+    for (divider in measureDividers)
+    {
+      divider.setGraphicSize(ChartEditorState.GRID_SIZE * ChartEditorThemeHandler.TOTAL_COLUMN_COUNT,
+        ChartEditorThemeHandler.MEASURE_TICKS_MEASURE_WIDTH);
+      divider.updateHitbox();
+    }
+  }
+
   function makeMeasureDivider():FlxSprite
   {
     var dividerColor:FlxColor = switch (chartEditorState.currentTheme)

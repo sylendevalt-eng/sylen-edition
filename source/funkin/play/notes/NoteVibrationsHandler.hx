@@ -39,7 +39,17 @@ class NoteVibrationsHandler
    */
   public function new()
   {
-    noteStatuses = [leftNoteStatus, downNoteStatus, upNoteStatus, rightNoteStatus];
+    noteStatuses = [
+      leftNoteStatus,
+      downNoteStatus,
+      upNoteStatus,
+      rightNoteStatus,
+      NoteStatus.idle,
+      NoteStatus.idle,
+      NoteStatus.idle,
+      NoteStatus.idle,
+      NoteStatus.idle
+    ];
   }
 
   /**

@@ -10,6 +10,7 @@ import flixel.input.keyboard.FlxKey;
 import flixel.input.keyboard.FlxKeyboard.FlxKeyInput;
 import flixel.input.keyboard.FlxKeyList;
 import flixel.util.FlxSignal.FlxTypedSignal;
+import funkin.play.notes.KeyLayout;
 import funkin.play.notes.NoteDirection;
 import funkin.util.FlxGamepadUtil;
 import haxe.Int64;
@@ -83,6 +84,8 @@ class PreciseInputManager extends FlxKeyManager<FlxKey, PreciseInputList>
 
     _deviceBinds = [];
 
+    _extraHeld = new Map<FlxKey, NoteDirection>();
+
     _keyList = [];
     // _keyListMap
     // _keyListArray
@@ -108,9 +111,49 @@ class PreciseInputManager extends FlxKeyManager<FlxKey, PreciseInputList>
     onInputReleased = new FlxTypedSignal<PreciseInputEvent->Void>();
   }
 
+  /**
+   * How many keys the notes have right now. The songs change it, see `KeyLayout`.
+   * With more than four, the keyboard uses the keys from `KeyLayout.getKeys` instead of the normal controls.
+   */
+  public var keyCount(default, null):Int = 4;
+
+  // Which arrow each key is for. Only used with more than four keys.
+  var _extraKeys:Null<Map<FlxKey, NoteDirection>> = null;
+
+  // The keys that were pressed with more than four keys and are still down.
+  // They remember their arrow, in case the number of keys changes before they are let go.
+  var _extraHeld:Map<FlxKey, NoteDirection>;
+
+  public function setKeyCount(count:Int):Void
+  {
+    count = KeyLayout.clampCount(count);
+    if (count == keyCount) return;
+    keyCount = count;
+    if (count == KeyLayout.NORMAL)
+    {
+      _extraKeys = null;
+      return;
+    }
+    _extraKeys = new Map<FlxKey, NoteDirection>();
+    final keys:Array<FlxKey> = KeyLayout.getKeys(count);
+    for (i => direction in KeyLayout.order(count))
+    {
+      if (i < keys.length) _extraKeys.set(keys[i], direction);
+    }
+  }
+
+  /**
+   * Whether any key of a song with more than four keys is down.
+   */
+  public function isHoldingExtraKey():Bool
+  {
+    for (key in _extraHeld.keys()) return true;
+    return false;
+  }
+
   public static function getKeysForDirection(controls:Controls, noteDirection:NoteDirection)
   {
-    return switch (noteDirection)
+    return switch (noteDirection.base)
     {
       case NoteDirection.LEFT:
         controls.getKeysForAction(NOTE_LEFT);
@@ -120,12 +163,14 @@ class PreciseInputManager extends FlxKeyManager<FlxKey, PreciseInputList>
         controls.getKeysForAction(NOTE_UP);
       case NoteDirection.RIGHT:
         controls.getKeysForAction(NOTE_RIGHT);
+      default:
+        [];
     };
   }
 
   public static function getButtonsForDirection(controls:Controls, noteDirection:NoteDirection)
   {
-    return switch (noteDirection)
+    return switch (noteDirection.base)
     {
       case NoteDirection.LEFT:
         controls.getButtonsForAction(NOTE_LEFT);
@@ -135,6 +180,8 @@ class PreciseInputManager extends FlxKeyManager<FlxKey, PreciseInputList>
         controls.getButtonsForAction(NOTE_UP);
       case NoteDirection.RIGHT:
         controls.getButtonsForAction(NOTE_RIGHT);
+      default:
+        [];
     };
   }
 
@@ -289,6 +336,18 @@ class PreciseInputManager extends FlxKeyManager<FlxKey, PreciseInputList>
   function handleKeyDown(keyCode:KeyCode, _:KeyModifier, timestamp:Int64):Void
   {
     var key:FlxKey = convertKeyCode(keyCode);
+
+    if (_extraKeys != null)
+    {
+      final direction:Null<NoteDirection> = _extraKeys.get(key);
+      // The keyboard repeats keys that are held down.
+      if (direction == null || _extraHeld.exists(key)) return;
+      _extraHeld.set(key, direction);
+      onInputPressed.dispatch({noteDirection: direction, timestamp: timestamp, keyCode: keyCode});
+      _dirPressTimestamps.set(direction, timestamp);
+      return;
+    }
+
     if (_keyList.indexOf(key) == -1) return;
 
     updateKeyStates(key, true);
@@ -307,6 +366,16 @@ class PreciseInputManager extends FlxKeyManager<FlxKey, PreciseInputList>
   function handleKeyUp(keyCode:KeyCode, _:KeyModifier, timestamp:Int64):Void
   {
     var key:FlxKey = convertKeyCode(keyCode);
+
+    final extraDirection:Null<NoteDirection> = _extraHeld.get(key);
+    if (extraDirection != null)
+    {
+      _extraHeld.remove(key);
+      onInputReleased.dispatch({noteDirection: extraDirection, timestamp: timestamp, keyCode: keyCode});
+      _dirReleaseTimestamps.set(extraDirection, timestamp);
+      return;
+    }
+
     if (_keyList.indexOf(key) == -1) return;
 
     updateKeyStates(key, false);

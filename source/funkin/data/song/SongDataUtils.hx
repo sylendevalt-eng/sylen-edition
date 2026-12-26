@@ -1,5 +1,7 @@
 package funkin.data.song;
 
+import funkin.play.notes.KeyLayout;
+import funkin.play.notes.KeyLayout.KeyChange;
 import flixel.util.FlxSort;
 import funkin.data.song.SongData.SongEventData;
 import funkin.data.song.SongData.SongNoteData;
@@ -140,15 +142,12 @@ class SongDataUtils
    * Create an array of notes whose note data is flipped (player becomes opponent and vice versa)
    * Does not mutate the original array.
    */
-  public static function flipNotes(notes:Array<SongNoteData>, strumlineSize:Int = 4):Array<SongNoteData>
+  public static function flipNotes(notes:Array<SongNoteData>):Array<SongNoteData>
   {
     return notes.map(function(note:SongNoteData):SongNoteData
     {
-      var newData = note.data;
-
-      if (newData < strumlineSize) newData += strumlineSize;
-      else
-        newData -= strumlineSize;
+      var side = KeyLayout.sideOf(note.data);
+      var newData = side > 1 ? note.data : KeyLayout.dataOf(1 - side, KeyLayout.directionOf(note.data));
 
       return new SongNoteData(note.time, newData, note.length, note.kind);
     });
@@ -162,28 +161,29 @@ class SongDataUtils
    * @param mirrorX Mirror along the X axis, aka the directions of the notes.
    * @param mirrorY Mirror along the Y axis, aka the time of the notes.
    */
-  public static function mirrorNotes(notes:Array<SongNoteData>, strumlineSize:Int = 4, flip:Bool = false, mirrorX:Bool = true,
-      mirrorY:Bool = true):Array<SongNoteData>
+  public static function mirrorNotes(notes:Array<SongNoteData>, flip:Bool = false, mirrorX:Bool = true, mirrorY:Bool = true,
+      ?keyChanges:Array<KeyChange>):Array<SongNoteData>
   {
     var minTime = notes[0].time;
     var maxTime = notes[0].time;
-    var minStrumline = notes[0].data;
-    var maxStrumline = notes[0].data;
+    var hasPlayer = false;
+    var hasOpponent = false;
     for (note in notes)
     {
       // Find the maximum and minimum time and strumline positions
       // I wish there was a better way of doing this
       if (flip)
       {
-        if (note.data < minStrumline) minStrumline = note.data;
-        else if (note.data > maxStrumline) maxStrumline = note.data;
+        if (KeyLayout.sideOf(note.data) == 0) hasPlayer = true;
+        else
+          hasOpponent = true;
       }
       if (note.time < minTime) minTime = note.time;
       else if (note.time > maxTime) maxTime = note.time;
     }
 
     var timeDiff = minTime + (maxTime - minTime) / 2;
-    if (flip && minStrumline < strumlineSize && strumlineSize < maxStrumline)
+    if (flip && hasPlayer && hasOpponent)
     {
       // Flip the notes if one of the notes is on the other strum
       // Otherwise they'll be inverted when mirrored
@@ -197,15 +197,15 @@ class SongDataUtils
 
       if (mirrorX)
       {
-        if (newData < strumlineSize) newData = strumlineSize - 1 - newData;
-        else
-          newData = strumlineSize + strumlineSize * 2 - 1 - newData;
+        newData = KeyLayout.mirror(newData, KeyLayout.countAt(keyChanges, note.time));
       }
       if (mirrorY)
       {
         if (newTime < timeDiff) newTime += (timeDiff - newTime) * 2;
         else if (newTime > timeDiff) newTime -= (newTime - timeDiff) * 2;
       }
+
+      newData = KeyLayout.fit(newData, KeyLayout.countAt(keyChanges, newTime));
 
       return new SongNoteData(newTime, newData, note.length, note.kind);
     });

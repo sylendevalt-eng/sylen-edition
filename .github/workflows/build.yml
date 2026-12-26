@@ -35,7 +35,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y g++ libx11-dev libxi-dev libxext-dev libxinerama-dev libxrandr-dev libgl-dev libgl1-mesa-dev libasound2-dev libpulse-dev libvlc-dev libvlccore-dev
+          sudo apt-get install -y g++ libx11-dev libxi-dev libxext-dev libxinerama-dev libxrandr-dev libgl-dev libgl1-mesa-dev libasound2-dev libpulse-dev libvlc-dev libvlccore-dev libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev libdecor-0-dev libegl-dev libgles-dev libdrm-dev libgbm-dev libxcursor-dev libxss-dev libudev-dev libdbus-1-dev libibus-1.0-dev libpipewire-0.3-dev libsndio-dev libjack-dev
       - name: Library tools
         run: |
           haxelib --global setup "$HOME/haxelib" || haxelib setup "$HOME/haxelib"
@@ -47,13 +47,26 @@ jobs:
         with:
           path: .haxelib
           key: libs2-${{ runner.os }}-${{ hashFiles('hmm.json') }}
-      - name: Get the libraries
+      - uses: actions/cache/restore@v4
+        id: rawlibs
+        if: steps.libs.outputs.cache-hit != 'true'
+        with:
+          path: .haxelib
+          key: rawlibs-${{ runner.os }}-${{ hashFiles('hmm.json') }}
+      - name: Download the libraries
+        if: steps.libs.outputs.cache-hit != 'true' && steps.rawlibs.outputs.cache-hit != 'true'
+        run: haxelib --global run hmm install -q
+      - uses: actions/cache/save@v4
+        if: steps.libs.outputs.cache-hit != 'true' && steps.rawlibs.outputs.cache-hit != 'true'
+        with:
+          path: .haxelib
+          key: rawlibs-${{ runner.os }}-${{ hashFiles('hmm.json') }}
+      - name: Build the libraries
         if: steps.libs.outputs.cache-hit != 'true'
         run: |
-          haxelib --global run hmm install -q
           # The build tool needs a ready-made file that is only in Lime's normal release.
           curl -sSL -o lime.zip https://lib.haxe.org/files/3.0/lime-8,2,3.zip || true
-          file lime.zip; unzip -q -o lime.zip 'ndll/*' -d limerelease
+          ls -la lime.zip; python3 -c "import zipfile; z=zipfile.ZipFile('lime.zip'); z.extractall('limerelease',[n for n in z.namelist() if n.startswith('ndll/')])"
           mkdir -p .haxelib/lime/git/ndll; cp -r limerelease/ndll/* .haxelib/lime/git/ndll/; rm -rf lime.zip limerelease
           ls .haxelib/lime/git/ndll .haxelib/lime/git/project/lib
           (cd .haxelib/hxcpp/git/tools/hxcpp && haxe compile.hxml)

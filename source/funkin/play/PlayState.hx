@@ -43,6 +43,8 @@ import funkin.play.components.PopUpStuff;
 import funkin.play.components.Subtitles;
 import funkin.play.cutscene.dialogue.Conversation;
 import funkin.play.cutscene.VideoCutscene;
+import funkin.play.notes.KeyLayout;
+import funkin.play.notes.KeyLayout.KeyChange;
 import funkin.play.notes.NoteDirection;
 import funkin.play.notes.notekind.NoteKindManager;
 import funkin.play.notes.notekind.NoteKind;
@@ -805,6 +807,13 @@ class PlayState extends MusicBeatSubState
     // Strumlines
     playerStrumline = new Strumline(noteStyle, !isBotPlayMode, currentChart?.scrollSpeed);
     opponentStrumline = new Strumline(noteStyle, false, currentChart?.scrollSpeed);
+
+    // Songs with more than four keys, see `KeyLayout`.
+    var keyChanges:Array<KeyChange> = KeyLayout.readChanges(currentChart?.getEvents());
+    playerStrumline.extraKeysShift = Constants.EXTRA_KEYS_SHIFT_PLAYER;
+    opponentStrumline.extraKeysShift = Constants.EXTRA_KEYS_SHIFT_OPPONENT;
+    playerStrumline.setKeyChanges(keyChanges);
+    opponentStrumline.setKeyChanges(keyChanges);
 
     // Healthbar
     healthBarBG = FunkinSprite.create(0, 0, 'healthBar');
@@ -2542,18 +2551,25 @@ class PlayState extends MusicBeatSubState
         if (noteKind != null) scoreable = noteKind.scoreable;
       }
 
-      var noteData:Int = songNote.data;
+      // Notes for arrows that don't exist at this moment go to one that does.
+      final keyCount:Int = playerStrumline.hasExtraKeys ? KeyLayout.countAt(playerStrumline.keyChanges, songNote.time) : KeyLayout.NORMAL;
+      var noteData:Int = playerStrumline.hasExtraKeys ? KeyLayout.fit(songNote.data, keyCount) : songNote.data;
+      if (noteData != songNote.data)
+      {
+        songNote = songNote.clone();
+        songNote.data = noteData;
+      }
 
       switch (songNote.getStrumlineIndex())
       {
         case 0:
-          if (mirrorSongData) songNote.data = GRhythmUtil.mirrorNoteDirection(noteData);
+          if (mirrorSongData) songNote.data = GRhythmUtil.mirrorNoteDirection(noteData, keyCount);
 
           playerNoteData.push(songNote);
           // increment totalNotes for total possible notes able to be hit by the player
           if (scoreable) Highscore.tallies.totalNotes++;
         case 1:
-          if (mirrorSongData) songNote.data = GRhythmUtil.mirrorNoteDirection(noteData);
+          if (mirrorSongData) songNote.data = GRhythmUtil.mirrorNoteDirection(noteData, keyCount);
           opponentNoteData.push(songNote);
       }
     }
@@ -3022,6 +3038,10 @@ class PlayState extends MusicBeatSubState
      */
   function processInputQueue():Void
   {
+    // The keys can change during the song. The last ones are read before that, because they were pressed with the old keys.
+    final inputKeyCount:Int = playerStrumline.hasExtraKeys ? playerStrumline.getInputKeyCount(Conductor.instance.songPosition) : KeyLayout.NORMAL;
+    if (PreciseInputManager.instance.keyCount != inputKeyCount) PreciseInputManager.instance.setKeyCount(inputKeyCount);
+
     if (inputPressQueue.length + inputReleaseQueue.length == 0) return;
 
     // Ignore inputs during cutscenes.
@@ -3035,7 +3055,9 @@ class PlayState extends MusicBeatSubState
     // Generate a list of notes within range.
     var notesInRange:Array<NoteSprite> = playerStrumline.getNotesMayHit();
 
-    var notesByDirection:Array<Array<NoteSprite>> = [[], [], [], []];
+    var notesByDirection:Array<Array<NoteSprite>> = [
+      for (i in 0...KeyLayout.TOTAL) []
+    ];
 
     for (note in notesInRange) notesByDirection[note.direction].push(note);
 
@@ -3717,6 +3739,9 @@ class PlayState extends MusicBeatSubState
      */
   function performCleanup():Void
   {
+    // Back to the normal keys.
+    PreciseInputManager.instance.setKeyCount(KeyLayout.NORMAL);
+
     // If the camera is being tweened, stop it.
     cancelAllCameraTweens();
 

@@ -41,6 +41,8 @@ import funkin.input.TurboButtonHandler;
 import funkin.input.TurboKeyHandler;
 import funkin.modding.events.ScriptEvent;
 import funkin.play.event.SongEvent;
+import funkin.play.notes.KeyLayout;
+import funkin.play.notes.KeyLayout.KeyChange;
 import funkin.play.notes.notekind.NoteKindManager;
 import funkin.play.character.BaseCharacter.CharacterType;
 import funkin.data.character.CharacterData.CharacterDataParser;
@@ -237,7 +239,16 @@ class ChartEditorState extends UIState // UIState derives from MusicBeatState
   /**
    * Number of notes in each player's strumline.
    */
-  public static final STRUMLINE_SIZE:Int = 4;
+  public static var STRUMLINE_SIZE(default, null):Int = 4;
+
+  /**
+   * The key counts of the current chart, see `KeyLayout`. The grid is as wide as the highest one.
+   * A part of the song with fewer keys uses the first columns of each side, and the other ones are dark.
+   */
+  public static var keyChanges(default, null):Array<KeyChange> = [{time: Math.NEGATIVE_INFINITY, count: 4, glide: 0.0}];
+
+  // The dark columns that can't be used.
+  var keyShades:Array<FlxSprite> = [];
 
   /**
    * How many pixels far the user needs to move the mouse before the cursor is considered to be dragged rather than clicked.
@@ -270,6 +281,23 @@ class ChartEditorState extends UIState // UIState derives from MusicBeatState
    * The index of thet default note snapping value in the `SNAP_QUANTS` array.
    */
   public static final BASE_QUANT_INDEX:Int = 3;
+
+  /**
+   * The keys that place notes in charts with more than four keys.
+   */
+  static final EXTRA_LIVE_KEYS:Array<FlxKey> = [ONE, TWO, THREE, FOUR, FIVE, SIX, SEVEN, EIGHT, NINE];
+
+  static final EXTRA_LIVE_KEYS_OPPONENT:Array<FlxKey> = [
+    NUMPADONE,
+    NUMPADTWO,
+    NUMPADTHREE,
+    NUMPADFOUR,
+    NUMPADFIVE,
+    NUMPADSIX,
+    NUMPADSEVEN,
+    NUMPADEIGHT,
+    NUMPADNINE
+  ];
 
   /**
    * A map of the keys for every live input style.
@@ -2477,6 +2505,10 @@ class ChartEditorState extends UIState // UIState derives from MusicBeatState
 
   override function create():Void
   {
+    // The last chart could have had more keys.
+    STRUMLINE_SIZE = KeyLayout.NORMAL;
+    keyChanges = KeyLayout.readChanges(null);
+
     // super.create() must be called first, the HaxeUI components get created here.
     super.create();
     // Set the z-index of the HaxeUI.
@@ -3136,7 +3168,7 @@ class ChartEditorState extends UIState // UIState derives from MusicBeatState
     buttonSelectOpponent.onClick = (_) ->
     {
       var notesToSelect:Array<SongNoteData> = currentSongChartNoteData;
-      notesToSelect = SongDataUtils.getNotesInDataRange(notesToSelect, STRUMLINE_SIZE, STRUMLINE_SIZE * 2 - 1);
+      notesToSelect = notesToSelect.filter((note) -> note.getStrumlineIndex() == 1);
       if (FlxG.keys.pressed.SHIFT)
       {
         performCommand(new SelectItemsCommand(notesToSelect, []));
@@ -3161,7 +3193,7 @@ class ChartEditorState extends UIState // UIState derives from MusicBeatState
     buttonSelectPlayer.onClick = (_) ->
     {
       var notesToSelect:Array<SongNoteData> = currentSongChartNoteData;
-      notesToSelect = SongDataUtils.getNotesInDataRange(notesToSelect, 0, STRUMLINE_SIZE - 1);
+      notesToSelect = notesToSelect.filter((note) -> note.getStrumlineIndex() == 0);
       if (FlxG.keys.pressed.SHIFT)
       {
         performCommand(new SelectItemsCommand(notesToSelect, []));
@@ -3994,6 +4026,9 @@ class ChartEditorState extends UIState // UIState derives from MusicBeatState
    */
   function handleNoteDisplay():Void
   {
+    if (noteDisplayDirty) updateKeyGrid();
+    updateKeyShades();
+
     if (noteDisplayDirty)
     {
       noteDisplayDirty = false;
@@ -4301,8 +4336,8 @@ class ChartEditorState extends UIState // UIState derives from MusicBeatState
           {
             var data:Int = (noteSprite.noteData == null) ? 0 : noteSprite.noteData.data;
             // Update the note's "ghost" column.
-            noteSprite.overrideData = gridColumnToNoteData((noteDataToGridColumn(data) + dragTargetCurrentColumn).clamp(0,
-              ChartEditorState.STRUMLINE_SIZE * 2 - 1));
+            var time:Float = noteSprite.noteData?.time ?? 0.0;
+            noteSprite.overrideData = moveNoteData(data, time, time, dragTargetCurrentColumn);
             // Then reapply the note sprite's position relative to the grid.
             noteSprite.updateNotePosition(renderedNotes);
 
@@ -4912,7 +4947,7 @@ class ChartEditorState extends UIState // UIState derives from MusicBeatState
 
     // The direction value for the column at the cursor.
     var cursorGridPos:Int = Math.floor(cursorX / GRID_SIZE);
-    var cursorColumn:Int = gridColumnToNoteData(cursorGridPos);
+    var cursorColumn:Int = gridColumnToNoteData(cursorGridPos, cursorSnappedMs);
 
     if (selectionBoxStartPos != null)
     {
@@ -4943,35 +4978,13 @@ class ChartEditorState extends UIState // UIState derives from MusicBeatState
           var columnEnd:Int = Std.int(Math.max(cursorColumnBase, cursorColumnBaseStart));
           var columns:Array<Int> = [
             for (i in columnStart...(columnEnd + 1)) i
-          ].map(function(i:Int):Int
-          {
-            if (i >= eventColumn)
-            {
-              // Don't invert the event column.
-              return eventColumn;
-            }
-            else if (i >= STRUMLINE_SIZE)
-            {
-              // Invert the player columns.
-              return i - STRUMLINE_SIZE;
-            }
-            else if (i >= 0)
-            {
-              // Invert the opponent columns.
-              return i + STRUMLINE_SIZE;
-            }
-            else
-            {
-              // Minimum of -1.
-              return -1;
-            }
-          });
+          ];
 
           if (columns.length > 0)
           {
             var notesToSelect:Array<SongNoteData> = currentSongChartNoteData;
             notesToSelect = SongDataUtils.getNotesInTimeRange(notesToSelect, Math.min(cursorMsStart, cursorMs), Math.max(cursorMsStart, cursorMs));
-            notesToSelect = SongDataUtils.getNotesWithData(notesToSelect, columns);
+            notesToSelect = notesToSelect.filter((note) -> columns.contains(noteDataToGridColumn(note.data, note.time)));
 
             var eventsToSelect:Array<SongEventData> = [];
 
@@ -5257,11 +5270,11 @@ class ChartEditorState extends UIState // UIState derives from MusicBeatState
         if (dragTargetNote != null && dragTargetNote.noteData != null)
         {
           data = dragTargetNote.noteData.data;
-          noteGridPos = noteDataToGridColumn(data);
+          noteGridPos = noteDataToGridColumn(data, dragTargetNote.noteData.time);
         }
         else if (dragTargetEvent != null)
         {
-          data = ChartEditorState.STRUMLINE_SIZE * 2 + 1;
+          data = KeyLayout.DATA_TOTAL + 1;
         }
         var dragDistanceColumns:Int = cursorGridPos - noteGridPos;
 
@@ -5436,7 +5449,7 @@ class ChartEditorState extends UIState // UIState derives from MusicBeatState
 
                 performCommand(new AddEventsCommand([newEventData], pressingControl()));
               }
-              else
+              else if (isColumnUsed(cursorGridPos, cursorSnappedMs))
               {
                 // Create a note and place it in the chart.
                 var newNoteData:SongNoteData = new SongNoteData(cursorSnappedMs, cursorColumn, 0, noteKindToPlace,
@@ -5593,7 +5606,7 @@ class ChartEditorState extends UIState // UIState derives from MusicBeatState
           }
           noteData.time = cursorSnappedMs;
 
-          gridGhostNote.visible = true;
+          gridGhostNote.visible = isColumnUsed(cursorGridPos, cursorSnappedMs);
           gridGhostNote.noteData = noteData;
           gridGhostNote.updateNotePosition(renderedNotes);
 
@@ -5827,7 +5840,26 @@ class ChartEditorState extends UIState // UIState derives from MusicBeatState
   function handlePlayhead():Void
   {
     // Place notes at the playhead with the keyboard.
-    for (note => key in LIVE_INPUT_KEYS[currentLiveInputStyle])
+    var playheadMs:Float = Conductor.instance.getStepTimeInMs((scrollPositionInPixels + playheadPositionInPixels) / GRID_SIZE);
+    var playheadKeys:Int = KeyLayout.countAt(keyChanges, playheadMs);
+    if (playheadKeys != KeyLayout.NORMAL && currentLiveInputStyle != None)
+    {
+      // With more keys, 1 to 9 are the player's and the ones on the number pad are the opponent's.
+      for (i => direction in KeyLayout.order(playheadKeys))
+      {
+        for (side in 0...2)
+        {
+          var key:FlxKey = side == 0 ? EXTRA_LIVE_KEYS[i] : EXTRA_LIVE_KEYS_OPPONENT[i];
+          if (FlxG.keys.checkStatus(key, JUST_PRESSED)) placeNoteAtPlayhead(KeyLayout.dataOf(side, direction));
+        }
+      }
+      for (i in 0...KeyLayout.TOTAL)
+      {
+        if (FlxG.keys.checkStatus(EXTRA_LIVE_KEYS[i], JUST_RELEASED)) finishExtraNotes(0);
+        if (FlxG.keys.checkStatus(EXTRA_LIVE_KEYS_OPPONENT[i], JUST_RELEASED)) finishExtraNotes(1);
+      }
+    }
+    else for (note => key in LIVE_INPUT_KEYS[currentLiveInputStyle])
     {
       if (FlxG.keys.checkStatus(key, JUST_PRESSED)) placeNoteAtPlayhead(note)
       else if (FlxG.keys.checkStatus(key, JUST_RELEASED)) finishPlaceNoteAtPlayhead(note);
@@ -5838,6 +5870,19 @@ class ChartEditorState extends UIState // UIState derives from MusicBeatState
     if (FlxG.keys.justPressed.PERIOD) placeEventAtPlayhead(false);
 
     updatePlayheadGhostHoldNotes();
+  }
+
+  // Ends the notes whose keys aren't down anymore.
+  function finishExtraNotes(side:Int):Void
+  {
+    for (data in 0...KeyLayout.DATA_TOTAL)
+    {
+      var placed:Null<SongNoteData> = currentLiveInputPlaceNoteData[data];
+      if (placed == null || KeyLayout.sideOf(data) != side) continue;
+      var spot:Int = KeyLayout.place(KeyLayout.countAt(keyChanges, placed.time), KeyLayout.directionOf(data));
+      if (spot < 0) spot = 0;
+      if (!FlxG.keys.checkStatus(side == 0 ? EXTRA_LIVE_KEYS[spot] : EXTRA_LIVE_KEYS_OPPONENT[spot], PRESSED)) finishPlaceNoteAtPlayhead(data);
+    }
   }
 
   function placeNoteAtPlayhead(column:Int):Void
@@ -5908,7 +5953,7 @@ class ChartEditorState extends UIState // UIState derives from MusicBeatState
   function updatePlayheadGhostHoldNotes():Void
   {
     // Ensure all the ghost hold notes exist.
-    while (gridPlayheadGhostHoldNotes.length < (STRUMLINE_SIZE * 2))
+    while (gridPlayheadGhostHoldNotes.length < KeyLayout.DATA_TOTAL)
     {
       var ghost = new ChartEditorHoldNoteSprite(this);
       ghost.alpha = 0.6;
@@ -7569,54 +7614,184 @@ class ChartEditorState extends UIState // UIState derives from MusicBeatState
 
   /**
    * Convert a note data value into a chart editor grid column number.
+   * @param time When the note is. The columns depend on it if the number of keys changes during the song.
    */
-  public static function noteDataToGridColumn(input:Int):Int
+  public static function noteDataToGridColumn(input:Int, time:Float = 0):Int
   {
     if (input < 0) input = 0;
-    if (input >= (ChartEditorState.STRUMLINE_SIZE * 2 + 1))
-    {
-      // Don't invert the Event column.
-      input = (ChartEditorState.STRUMLINE_SIZE * 2 + 1);
-    }
-    else
-    {
-      // Invert player and opponent columns.
-      if (input >= ChartEditorState.STRUMLINE_SIZE)
-      {
-        input -= ChartEditorState.STRUMLINE_SIZE;
-      }
-      else
-      {
-        input += ChartEditorState.STRUMLINE_SIZE;
-      }
-    }
-    return input;
+    // Don't invert the Event column.
+    if (input >= KeyLayout.DATA_TOTAL) return STRUMLINE_SIZE * 2 + 1;
+
+    var count:Int = KeyLayout.countAt(keyChanges, time);
+    input = KeyLayout.fit(input, count);
+    var place:Int = Std.int(Math.max(0, KeyLayout.place(count, KeyLayout.directionOf(input))));
+
+    // Player and opponent columns are inverted.
+    return KeyLayout.sideOf(input) == 0 ? place + STRUMLINE_SIZE : place;
   }
 
   /**
    * Convert a chart editor grid column number into a note data value.
+   * @param time When the note is.
    */
-  public static function gridColumnToNoteData(input:Int):Int
+  public static function gridColumnToNoteData(input:Int, time:Float = 0):Int
   {
     if (input < 0) input = 0;
-    if (input >= (ChartEditorState.STRUMLINE_SIZE * 2 + 1))
+    // Don't invert the Event column.
+    if (input >= STRUMLINE_SIZE * 2) return KeyLayout.DATA_TOTAL + 1;
+
+    var arrows:Array<Int> = KeyLayout.order(KeyLayout.countAt(keyChanges, time));
+    var place:Int = input % STRUMLINE_SIZE;
+    // The columns that aren't used at this moment count as the last one that is.
+    if (place >= arrows.length) place = arrows.length - 1;
+    return KeyLayout.dataOf(input >= STRUMLINE_SIZE ? 0 : 1, arrows[place]);
+  }
+
+  /**
+   * Whether this column can have notes at this moment of the song.
+   */
+  static function isColumnUsed(column:Int, time:Float):Bool
+  {
+    return column >= STRUMLINE_SIZE * 2 || column % STRUMLINE_SIZE < KeyLayout.countAt(keyChanges, time);
+  }
+
+  /**
+   * Moves a note some columns to the side, after its time has already changed.
+   */
+  public static function moveNoteData(data:Int, oldTime:Float, newTime:Float, columns:Int):Int
+  {
+    if (columns == 0) return KeyLayout.fit(data, KeyLayout.countAt(keyChanges, newTime));
+    return gridColumnToNoteData((noteDataToGridColumn(data, oldTime) + columns).clamp(0, STRUMLINE_SIZE * 2 - 1), newTime);
+  }
+
+  /**
+   * Reads the key counts again, and makes the grid wider or smaller if needed.
+   */
+  function updateKeyGrid():Void
+  {
+    var changes:Array<KeyChange> = KeyLayout.readChanges(currentSongChartEventData);
+    var same:Bool = changes.length == keyChanges.length;
+    if (same)
     {
-      // Don't invert the Event column.
-      input = (ChartEditorState.STRUMLINE_SIZE * 2 + 1);
+      for (i in 0...changes.length)
+      {
+        if (changes[i].count != keyChanges[i].count || changes[i].time != keyChanges[i].time) same = false;
+      }
     }
-    else
+    if (same) return;
+
+    keyChanges = changes;
+    var highest:Int = KeyLayout.highestCount(changes);
+    if (highest != STRUMLINE_SIZE)
     {
-      // Invert player and opponent columns.
-      if (input >= ChartEditorState.STRUMLINE_SIZE)
+      STRUMLINE_SIZE = highest;
+      layoutKeyGrid();
+    }
+
+    for (sprite in renderedNotes.members)
+    {
+      if (sprite != null && sprite.exists) sprite.updateNotePosition(renderedNotes);
+    }
+    for (sprite in renderedHoldNotes.members)
+    {
+      if (sprite != null && sprite.exists) sprite.updateHoldNotePosition(renderedHoldNotes);
+    }
+    for (sprite in renderedEvents.members)
+    {
+      if (sprite != null && sprite.exists) sprite.updateEventPosition(renderedEvents);
+    }
+    noteDisplayDirty = true;
+    notePreviewDirty = true;
+  }
+
+  // Everything that stands next to the grid has to move when it gets wider.
+  function layoutKeyGrid():Void
+  {
+    if (gridTiledSprite == null) return;
+
+    ChartEditorThemeHandler.updateTheme(this);
+    gridTiledSprite.x = GRID_X_POS;
+    if (gridBitmap != null) gridTiledSprite.width = gridBitmap.width;
+
+    for (group in [renderedNotes, renderedHoldNotes, renderedEvents, renderedSelectionSquares])
+    {
+      (cast group : FlxSprite).x = gridTiledSprite.x;
+    }
+
+    var playheadWidth:Int = GRID_SIZE * (STRUMLINE_SIZE * 2 + 1) + PLAYHEAD_SCROLL_AREA_WIDTH;
+    gridPlayhead.x = GRID_X_POS;
+    for (part in gridPlayhead.members)
+    {
+      // The line itself. The block at its end keeps its size.
+      if (part != null && part.width > PLAYHEAD_SCROLL_AREA_WIDTH * 4)
       {
-        input -= ChartEditorState.STRUMLINE_SIZE;
-      }
-      else
-      {
-        input += ChartEditorState.STRUMLINE_SIZE;
+        part.setGraphicSize(playheadWidth, part.height);
+        part.updateHitbox();
       }
     }
-    return input;
+
+    if (measureTicks != null)
+    {
+      measureTicks.x = gridTiledSprite.x - GRID_SIZE;
+      measureTicks.updateDividerWidth();
+    }
+    if (buttonSelectDummy != null) buttonSelectDummy.x = GRID_X_POS - GRID_SIZE;
+    if (buttonSelectOpponent != null)
+    {
+      buttonSelectOpponent.x = GRID_X_POS;
+      buttonSelectOpponent.width = GRID_SIZE * STRUMLINE_SIZE;
+    }
+    if (buttonSelectPlayer != null)
+    {
+      buttonSelectPlayer.x = GRID_X_POS + GRID_SIZE * STRUMLINE_SIZE;
+      buttonSelectPlayer.width = GRID_SIZE * STRUMLINE_SIZE;
+    }
+    if (buttonSelectEvent != null) buttonSelectEvent.x = GRID_X_POS + GRID_SIZE * STRUMLINE_SIZE * 2;
+  }
+
+  // Darkens the columns that this part of the song doesn't have.
+  function updateKeyShades():Void
+  {
+    var used:Int = 0;
+    if (gridTiledSprite != null && keyChanges.length > 1)
+    {
+      for (i in 0...keyChanges.length)
+      {
+        var free:Int = STRUMLINE_SIZE - keyChanges[i].count;
+        if (free <= 0) continue;
+        var top:Float = i == 0 ? 0 : Conductor.instance.getTimeInSteps(keyChanges[i].time) * GRID_SIZE;
+        var bottom:Float = i + 1 < keyChanges.length ? Conductor.instance.getTimeInSteps(keyChanges[i + 1].time) * GRID_SIZE : songLengthInPixels;
+        // Only the part that is on the screen.
+        top = Math.max(top + gridTiledSprite.y, 0);
+        bottom = Math.min(bottom + gridTiledSprite.y, FlxG.height);
+        if (bottom <= top) continue;
+
+        for (side in 0...2)
+        {
+          if (used >= keyShades.length)
+          {
+            var shade:FlxSprite = new FlxSprite().makeGraphic(1, 1, FlxColor.BLACK);
+            shade.alpha = 0.6;
+            shade.zIndex = 11;
+            shade.origin.set(0, 0);
+            shade.scrollFactor.set(gridTiledSprite.scrollFactor.x, gridTiledSprite.scrollFactor.y);
+            keyShades.push(shade);
+            add(shade);
+            refresh();
+          }
+          var shade:FlxSprite = keyShades[used];
+          shade.visible = true;
+          shade.setPosition(gridTiledSprite.x + (side * STRUMLINE_SIZE + keyChanges[i].count) * GRID_SIZE, top);
+          shade.scale.set(free * GRID_SIZE, bottom - top);
+          used++;
+        }
+      }
+    }
+    while (used < keyShades.length)
+    {
+      keyShades[used].visible = false;
+      used++;
+    }
   }
 
   public static function cloneNoteParams(paramsToClone:Array<NoteParamData>):Array<NoteParamData>

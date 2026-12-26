@@ -8,7 +8,28 @@ import funkin.graphics.shaders.HSVShader;
 
 class NoteSprite extends FunkinSprite
 {
-  static final DIRECTION_COLORS:Array<String> = ['purple', 'blue', 'green', 'red'];
+  static final DIRECTION_COLORS:Array<String> = [
+    'purple',
+    'blue',
+    'green',
+    'red',
+    // The extra arrows, see `KeyLayout`.
+    'white',
+    'yellow',
+    'violet',
+    'crimson',
+    'navy'
+  ];
+
+  /**
+   * How big this note is, compared to a note of a song with four keys.
+   */
+  public var laneScale:Float = 1.0;
+
+  /**
+   * Keeps smaller notes in the middle of where a normal one would be.
+   */
+  public var laneOffset:Float = 0.0;
 
   /**
    * The hold note sprite for this note.
@@ -183,6 +204,7 @@ class NoteSprite extends FunkinSprite
    */
   public function setupNoteGraphic(noteStyle:NoteStyle):Void
   {
+    this.currentStyle = noteStyle;
     noteStyle.buildNoteSprite(this);
 
     // `false` disables the update() function for performance.
@@ -229,9 +251,14 @@ class NoteSprite extends FunkinSprite
   }
   #end
 
+  // The note style this note looks like right now.
+  var currentStyle:NoteStyle;
+
   function playNoteAnimation(value:Int):Void
   {
-    animation.play(DIRECTION_COLORS[value] + 'Scroll');
+    final name:String = DIRECTION_COLORS[value] + 'Scroll';
+    if (value > 3 && currentStyle != null && !animation.exists(name)) currentStyle.addExtraNoteAnimation(this, name, value);
+    animation.play(name);
   }
 
   public function desaturate():Void
@@ -258,6 +285,8 @@ class NoteSprite extends FunkinSprite
     this.hasMissed = false;
     this.handledMiss = false;
     this.holdNoteSprite = null;
+    this.laneScale = 1.0;
+    this.laneOffset = 0.0;
 
     // The hsvShader should only be applied when it's necessary.
     // Otherwise, it should be turned off to keep note batching.

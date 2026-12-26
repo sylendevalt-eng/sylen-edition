@@ -119,6 +119,19 @@ class SustainTrail extends FlxSprite
   public var isPixel:Bool;
   public var noteStyleOffsets:Array<Float>;
 
+  /**
+   * How big this note is, compared to a song with four keys.
+   */
+  public var laneScale(default, set):Float = 1.0;
+
+  function set_laneScale(value:Float):Float
+  {
+    if (laneScale == value) return value;
+    zoom *= value / laneScale;
+    graphicWidth *= value / laneScale;
+    return laneScale = value;
+  }
+
   var graphicWidth:Float = 0;
   var graphicHeight:Float = 0;
 
@@ -226,6 +239,7 @@ class SustainTrail extends FlxSprite
 
     zoom = 1.0;
     zoom *= noteStyle.fetchHoldNoteScale();
+    zoom *= laneScale;
 
     // CALCULATE SIZE
     graphicWidth = graphic.width / 8 * zoom; // amount of notes * 2
@@ -351,7 +365,7 @@ class SustainTrail extends FlxSprite
     // UV coordinates are normalized, so they range from 0 to 1.
     // We are expecting an image containing 8 horizontal segments, each representing a different colored hold note followed by its end cap.
 
-    uvtData[0 * 2] = 1 / 4 * (noteDirection % 4); // 0%/25%/50%/75% of the way through the image
+    uvtData[0 * 2] = 1 / 4 * KeyLayout.baseOf(noteDirection); // 0%/25%/50%/75% of the way through the image
     uvtData[0 * 2 + 1] = (-partHeight) / graphic.height / zoom; // top bound
     // Top left
 

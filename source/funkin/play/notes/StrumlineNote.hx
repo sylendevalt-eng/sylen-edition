@@ -40,6 +40,11 @@ class StrumlineNote extends FunkinSprite
   /**
    * How long to continue the hold note animation after a note is pressed.
    */
+  /**
+   * How big this arrow is, compared to a song with four keys. 0 means it isn't in the current key count.
+   */
+  public var laneScale:Float = 1.0;
+
   static final CONFIRM_HOLD_TIME:Float = 0.15;
 
   /**
@@ -96,6 +101,12 @@ class StrumlineNote extends FunkinSprite
         playStatic();
       }
     }
+  }
+
+  override public function draw():Void
+  {
+    if (laneScale <= 0.01) return;
+    super.draw();
   }
 
   function setup(noteStyle:NoteStyle):Void

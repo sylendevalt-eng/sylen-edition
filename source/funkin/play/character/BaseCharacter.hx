@@ -6,6 +6,7 @@ import funkin.data.character.CharacterData;
 import funkin.data.character.CharacterData.CharacterDataParser;
 import funkin.data.character.CharacterData.CharacterRenderType;
 import funkin.play.stage.Bopper;
+import funkin.input.PreciseInputManager;
 import funkin.play.notes.NoteDirection;
 import funkin.play.notes.notekind.NoteKind;
 import funkin.play.notes.notekind.NoteKindManager;
@@ -502,6 +503,9 @@ class BaseCharacter extends Bopper
    */
   function justPressedNote(player:Int = 1):Bool
   {
+    // Songs with more than four keys use other keys. Those only need to be held.
+    if (PreciseInputManager.instance.keyCount != 4) return PreciseInputManager.instance.isHoldingExtraKey();
+
     // Returns true if at least one of LEFT, DOWN, UP, or RIGHT is being held.
     switch (player)
     {
@@ -526,6 +530,8 @@ class BaseCharacter extends Bopper
    */
   function isHoldingNote(player:Int = 1):Bool
   {
+    if (PreciseInputManager.instance.keyCount != 4) return PreciseInputManager.instance.isHoldingExtraKey();
+
     // Returns true if at least one of LEFT, DOWN, UP, or RIGHT is being held.
     switch (player)
     {

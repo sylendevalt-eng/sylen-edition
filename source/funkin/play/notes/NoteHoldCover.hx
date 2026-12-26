@@ -13,6 +13,11 @@ class NoteHoldCover extends FlxTypedSpriteGroup<FlxSprite>
   public var holdNote:SustainTrail;
   public var glow:FlxSprite;
 
+  /**
+   * The size the glow has in a song with four keys.
+   */
+  public var normalScale:Float = 1.0;
+
   var sparks:FlxSprite;
 
   public function new(noteStyle:NoteStyle)
@@ -33,6 +38,7 @@ class NoteHoldCover extends FlxTypedSpriteGroup<FlxSprite>
     // TODO: null check here like how NoteSplash does
     noteStyle.buildHoldCoverSprite(this);
 
+    normalScale = glow.scale.x;
     glow.animation.onFinish.add(this.onAnimationFinished);
 
     if (glow.animation.getAnimationList().length < 3 * 4)

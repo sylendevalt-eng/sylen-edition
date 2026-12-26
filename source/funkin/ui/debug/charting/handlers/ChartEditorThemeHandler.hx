@@ -67,7 +67,12 @@ class ChartEditorThemeHandler
   // Fill on the square over the note preview.
   static final NOTE_PREVIEW_VIEWPORT_FILL_COLOR_LIGHT = 0x80F8A657;
   static final NOTE_PREVIEW_VIEWPORT_FILL_COLOR_DARK = 0x80F8A657;
-  public static final TOTAL_COLUMN_COUNT:Int = ChartEditorState.STRUMLINE_SIZE * 2 + 1;
+  public static var TOTAL_COLUMN_COUNT(get, never):Int;
+
+  static function get_TOTAL_COLUMN_COUNT():Int
+  {
+    return ChartEditorState.STRUMLINE_SIZE * 2 + 1;
+  }
 
   /**
    * When the theme is changed, this function updates all of the UI elements to match the new theme.

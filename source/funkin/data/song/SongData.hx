@@ -1128,7 +1128,7 @@ class SongNoteDataRaw implements ICloneable<SongNoteDataRaw>
    */
   public inline function getDirection(strumlineSize:Int = 4):Int
   {
-    return this.data % strumlineSize;
+    return strumlineSize == 4 ? funkin.play.notes.KeyLayout.directionOf(this.data) : this.data % strumlineSize;
   }
 
   /**
@@ -1154,7 +1154,7 @@ class SongNoteDataRaw implements ICloneable<SongNoteDataRaw>
    */
   public function getStrumlineIndex(strumlineSize:Int = 4):Int
   {
-    return Math.floor(this.data / strumlineSize);
+    return strumlineSize == 4 ? funkin.play.notes.KeyLayout.sideOf(this.data) : Math.floor(this.data / strumlineSize);
   }
 
   /**
@@ -1298,7 +1298,7 @@ abstract SongNoteData(SongNoteDataRaw) from SongNoteDataRaw to SongNoteDataRaw
 
   public static function buildDirectionName(data:Int, strumlineSize:Int = 4):String
   {
-    switch (data % strumlineSize)
+    switch (strumlineSize == 4 ? funkin.play.notes.KeyLayout.directionOf(data) : data % strumlineSize)
     {
       case 0:
         return 'Left';
@@ -1308,6 +1308,16 @@ abstract SongNoteData(SongNoteDataRaw) from SongNoteDataRaw to SongNoteDataRaw
         return 'Up';
       case 3:
         return 'Right';
+      case 4:
+        return 'Middle';
+      case 5:
+        return 'Left2';
+      case 6:
+        return 'Down2';
+      case 7:
+        return 'Up2';
+      case 8:
+        return 'Right2';
       default:
         return 'Unknown';
     }

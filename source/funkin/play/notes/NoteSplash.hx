@@ -10,6 +10,11 @@ class NoteSplash extends FlxSprite
   public var splashFramerate:Int = 24;
   public var splashFramerateVariance:Int = 2;
 
+  /**
+   * The size this splash has in a song with four keys.
+   */
+  public var normalScale:Float = 1.0;
+
   public function new(noteStyle:NoteStyle)
   {
     super(0, 0);
@@ -25,6 +30,8 @@ class NoteSplash extends FlxSprite
   function setupSplashGraphic(noteStyle:NoteStyle):Void
   {
     if (frames == null) noteStyle.buildSplashSprite(this);
+
+    normalScale = this.scale.x;
 
     if (this.animation.getAnimationList().length < 8)
     {

@@ -108,6 +108,9 @@ class ChartEditorNoteSprite extends FlxSprite
     kindIndicator.setFormat("VCR OSD Mono", 24, FlxColor.YELLOW, LEFT, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
   }
 
+  // The extra arrows that are white pictures and need a color.
+  var paintedAnimations:Array<String> = [];
+
   static var noteFrameCollection:Null<FlxFramesCollection> = null;
 
   function fetchNoteStyle(noteStyleId:String):NoteStyle
@@ -156,6 +159,22 @@ class ChartEditorNoteSprite extends FlxSprite
 
     var rightData:AnimationData = noteStyle.fetchNoteAnimationData(NoteDirection.RIGHT);
     this.animation.addByPrefix('tapRight$suffix', '$prefix${rightData.prefix}', rightData.frameRate, rightData.looped, rightData.flipX, rightData.flipY);
+
+    // The extra arrows, see `KeyLayout`.
+    for (i in 4...9)
+    {
+      var direction:NoteDirection = i;
+      var data:AnimationData = noteStyle.fetchNoteAnimationData(direction);
+      var own:String = noteStyle.findExtraPrefix(this.frames, '$prefix${data.prefix}', direction);
+      // Without an own picture, use the white copy of the normal one if there is one, so it can be painted.
+      if (own == '$prefix${data.prefix}' && this.frames.frames.exists((frame) -> frame.name != null && frame.name.startsWith('${prefix}white ${data.prefix}')))
+      {
+        own = '${prefix}white ${data.prefix}';
+      }
+      var name:String = 'tap${SongNoteData.buildDirectionName(i)}$suffix';
+      if (own.indexOf('white ') >= 0) paintedAnimations.push(name);
+      this.animation.addByPrefix(name, own, data.frameRate, data.looped, data.flipX, data.flipY);
+    }
   }
 
   @:nullSafety(Off)
@@ -193,7 +212,7 @@ class ChartEditorNoteSprite extends FlxSprite
 
     var cursorColumn:Int = (overrideData != null) ? overrideData : this.noteData.data;
 
-    cursorColumn = ChartEditorState.noteDataToGridColumn(cursorColumn);
+    cursorColumn = ChartEditorState.noteDataToGridColumn(cursorColumn, this.noteData.time);
 
     this.x = cursorColumn * ChartEditorState.GRID_SIZE;
 
@@ -294,6 +313,7 @@ class ChartEditorNoteSprite extends FlxSprite
     var animationName:String = '${baseAnimationName}${dirName}${this.noteStyle.toTitleCase()}';
 
     this.animation.play(animationName);
+    this.color = paintedAnimations.contains(animationName) ? Constants.COLOR_NOTES[funkin.play.notes.KeyLayout.directionOf(overrideData ?? this.noteData.data)] : 0xFFFFFFFF;
 
     // Resize note.
 

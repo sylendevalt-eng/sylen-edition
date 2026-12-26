@@ -1,6 +1,7 @@
 package funkin.play.notes.notestyle;
 
 import funkin.play.Countdown;
+import flixel.FlxSprite;
 import flixel.graphics.frames.FlxAtlasFrames;
 import flixel.graphics.frames.FlxFramesCollection;
 import funkin.data.animation.AnimationData;
@@ -188,9 +189,38 @@ class NoteStyle implements IRegistryEntry<NoteStyleData>
     return _data?.assets?.note?.offsets ?? fallback?.getNoteOffsets() ?? [0.0, 0.0];
   }
 
+  /**
+   * Adds the animation of an extra arrow to a note. Normal songs don't need them, so it only happens when one is used.
+   */
+  public function addExtraNoteAnimation(target:FlxSprite, name:String, dir:NoteDirection):Void
+  {
+    var data:Null<AnimationData> = fetchNoteAnimationData(dir);
+    if (data == null || target.frames == null) return;
+    target.animation.addByPrefix(name, findExtraPrefix(target.frames, data.prefix ?? '', dir), data.frameRate ?? 24, data.looped ?? false, data.flipX,
+      data.flipY);
+  }
+
+  /**
+   * The extra arrows (see `KeyLayout`) can have their own pictures. The middle one is called "Middle" instead of "Up",
+   * and the second arrows have a 2 before the direction, like "note2Left" next to "noteLeft".
+   * Without those pictures, they look like the normal arrows.
+   */
+  function findExtraPrefix(frames:Null<FlxFramesCollection>, prefix:String, dir:NoteDirection):String
+  {
+    if (frames == null || dir == dir.base) return prefix;
+    var word:String = dir.base.name.toTitleCase();
+    var own:String = dir == NoteDirection.MIDDLE ? prefix.replace(word, 'Middle') : prefix.replace(word, '2$word');
+    if (own == prefix) return prefix;
+    for (frame in frames.frames)
+    {
+      if (frame.name != null && frame.name.startsWith(own)) return own;
+    }
+    return prefix;
+  }
+
   function fetchNoteAnimationData(dir:NoteDirection):Null<AnimationData>
   {
-    var result:Null<AnimationData> = switch (dir)
+    var result:Null<AnimationData> = switch (dir.base)
     {
       case LEFT:
         _data.assets?.note?.data?.left?.toNamed();
@@ -200,6 +230,8 @@ class NoteStyle implements IRegistryEntry<NoteStyleData>
         _data.assets?.note?.data?.up?.toNamed();
       case RIGHT:
         _data.assets?.note?.data?.right?.toNamed();
+      default:
+        null;
     };
 
     return result ?? fallback?.fetchNoteAnimationData(dir);
@@ -268,7 +300,19 @@ class NoteStyle implements IRegistryEntry<NoteStyleData>
 
   public function applyStrumlineAnimations(target:StrumlineNote, dir:NoteDirection):Void
   {
-    FlxAnimationUtil.addAtlasAnimations(target, getStrumlineAnimationData(dir));
+    var animations:Array<AnimationData> = getStrumlineAnimationData(dir.base);
+    if (dir != dir.base)
+    {
+      animations = [
+        for (data in animations)
+        {
+          var copy:AnimationData = Reflect.copy(data) ?? data;
+          copy.prefix = findExtraPrefix(target.frames, data.prefix ?? '', dir);
+          copy;
+        }
+      ];
+    }
+    FlxAnimationUtil.addAtlasAnimations(target, animations);
   }
 
   /**
@@ -977,7 +1021,7 @@ class NoteStyle implements IRegistryEntry<NoteStyleData>
 
   function fetchSplashAnimationData(dir:NoteDirection):Null<Array<AnimationData>>
   {
-    var result:Null<Array<AnimationData>> = switch (dir)
+    var result:Null<Array<AnimationData>> = switch (dir.base)
     {
       case LEFT:
         _data.assets?.noteSplash?.data?.leftSplashes?.toNamedArray("splashLEFT");
@@ -987,6 +1031,8 @@ class NoteStyle implements IRegistryEntry<NoteStyleData>
         _data.assets?.noteSplash?.data?.upSplashes?.toNamedArray("splashUP");
       case RIGHT:
         _data.assets?.noteSplash?.data?.rightSplashes?.toNamedArray("splashRIGHT");
+      default:
+        null;
     };
     return result ?? fallback?.fetchSplashAnimationData(dir);
   }
@@ -1059,6 +1105,8 @@ class NoteStyle implements IRegistryEntry<NoteStyleData>
         _data.assets?.holdNoteCover?.data?.up;
       case RIGHT:
         _data.assets?.holdNoteCover?.data?.right;
+      default:
+        null;
     };
 
     if (directionData == null) return null;
@@ -1173,6 +1221,8 @@ class NoteStyle implements IRegistryEntry<NoteStyleData>
           _data?.assets?.holdNoteCover?.data?.up?.assetPath;
         case RIGHT:
           _data?.assets?.holdNoteCover?.data?.right?.assetPath;
+        default:
+          null;
       };
 
       // we don't want to fallback directly just yet, we want to check our root assetpath first

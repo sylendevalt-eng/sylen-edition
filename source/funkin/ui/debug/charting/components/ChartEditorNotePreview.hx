@@ -3,6 +3,7 @@ package funkin.ui.debug.charting.components;
 #if FEATURE_CHART_EDITOR
 import funkin.data.song.SongData.SongEventData;
 import funkin.data.song.SongData.SongNoteData;
+import funkin.play.notes.KeyLayout;
 import flixel.math.FlxMath;
 import flixel.FlxSprite;
 import flixel.util.FlxColor;
@@ -61,6 +62,7 @@ class ChartEditorNotePreview extends FlxSprite
    */
   public function addNote(note:SongNoteData, songLengthInPixels:Int, previewType:NotePreviewType = None):Void
   {
+    // With more keys, the columns get closer together.
     var noteDir:Int = note.getDirection();
     var mustHit:Bool = note.getStrumlineIndex() == 0;
     drawNote(noteDir, mustHit, Std.int(note.time), songLengthInPixels, previewType);
@@ -163,7 +165,7 @@ class ChartEditorNotePreview extends FlxSprite
       case 3:
         RIGHT_COLOR;
       default:
-        EVENT_COLOR;
+        dir > 3 ? Constants.COLOR_NOTES[dir] : EVENT_COLOR;
     };
 
     var noteHeight:Int = NOTE_HEIGHT;
@@ -180,6 +182,11 @@ class ChartEditorNotePreview extends FlxSprite
     }
 
     var noteX:Float = NOTE_WIDTH * dir;
+    if (ChartEditorState.STRUMLINE_SIZE != 4 && dir >= 0)
+    {
+      var column:Int = ChartEditorState.noteDataToGridColumn(KeyLayout.dataOf(0, dir), strumTimeInMs) - ChartEditorState.STRUMLINE_SIZE;
+      noteX = NOTE_WIDTH * 4 * column / ChartEditorState.STRUMLINE_SIZE;
+    }
     if (mustHit) noteX += NOTE_WIDTH * 4;
     if (dir == -1) noteX = NOTE_WIDTH * 8;
 

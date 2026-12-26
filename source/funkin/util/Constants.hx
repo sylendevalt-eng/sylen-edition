@@ -133,7 +133,13 @@ class Constants
     0xFFFF22AA, // left (0)
     0xFF00EEFF, // down (1)
     0xFF00CC00, // up (2)
-    0xFFCC1111 // right (3)
+    0xFFCC1111, // right (3)
+    // The extra arrows, see `KeyLayout`.
+    0xFFE6E6E6, // middle (4)
+    0xFFFFFF00, // second left (5)
+    0xFF8B4AFF, // second down (6)
+    0xFFFF0000, // second up (7)
+    0xFF0033FF // second right (8)
   ];
 
   /**
@@ -683,6 +689,13 @@ class Constants
    * The horizontal offset of the strumline from the left edge of the screen.
    */
   public static final STRUMLINE_X_OFFSET:Float = 48;
+
+  /**
+   * How far the arrows move to the right in songs with more than four keys. Both sides are the same distance from the middle then.
+   */
+  public static final EXTRA_KEYS_SHIFT_PLAYER:Float = 72;
+
+  public static final EXTRA_KEYS_SHIFT_OPPONENT:Float = 32;
 
   /**
    * The vertical offset of the strumline from the top edge of the screen.

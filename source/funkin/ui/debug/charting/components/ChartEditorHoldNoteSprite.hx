@@ -56,7 +56,7 @@ class ChartEditorHoldNoteSprite extends SustainTrail
     if (overrideData == value) return overrideData;
 
     overrideData = value;
-    if (overrideData != null) this.noteDirection = overrideData;
+    if (overrideData != null) this.noteDirection = funkin.play.notes.KeyLayout.directionOf(overrideData);
     updateHoldNoteGraphic();
     updateHoldNotePosition();
     return overrideData;
@@ -238,23 +238,7 @@ class ChartEditorHoldNoteSprite extends SustainTrail
 
     var cursorColumn:Int = (overrideData != null) ? overrideData : this.noteData.data;
 
-    if (cursorColumn < 0) cursorColumn = 0;
-    if (cursorColumn >= (ChartEditorState.STRUMLINE_SIZE * 2 + 1))
-    {
-      cursorColumn = (ChartEditorState.STRUMLINE_SIZE * 2 + 1);
-    }
-    else
-    {
-      // Invert player and opponent columns.
-      if (cursorColumn >= ChartEditorState.STRUMLINE_SIZE)
-      {
-        cursorColumn -= ChartEditorState.STRUMLINE_SIZE;
-      }
-      else
-      {
-        cursorColumn += ChartEditorState.STRUMLINE_SIZE;
-      }
-    }
+    cursorColumn = ChartEditorState.noteDataToGridColumn(cursorColumn, this.noteData.time);
 
     this.x = cursorColumn * ChartEditorState.GRID_SIZE;
 

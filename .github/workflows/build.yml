@@ -8,7 +8,7 @@ concurrency:
   group: build-${{ github.sha }}
   cancel-in-progress: false
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     strategy:
@@ -105,3 +105,17 @@ jobs:
         with:
           name: sylen-edition-${{ matrix.target }}
           path: out
+      - name: Keep the newest program in its own branch
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p newest
+          (cd out && if command -v zip >/dev/null; then zip -q -9 -r ../newest/program.zip .; else 7z a -tzip -mx=9 ../newest/program.zip . >/dev/null; fi)
+          cd newest
+          echo "Built from $GITHUB_SHA" > about.txt
+          ls -la
+          git init -q -b tmp .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Newest ${{ matrix.target }} program"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" tmp:newest-${{ matrix.target }}

@@ -7736,6 +7736,14 @@ class ChartEditorState extends UIState // UIState derives from MusicBeatState
       measureTicks.updateDividerWidth();
     }
     if (buttonSelectDummy != null) buttonSelectDummy.x = GRID_X_POS - GRID_SIZE;
+
+    // The overview of the song would be behind a wide grid, and take its clicks.
+    if (notePreview != null)
+    {
+      notePreview.x = NOTE_PREVIEW_X_POS - GRID_SIZE * (STRUMLINE_SIZE - KeyLayout.NORMAL);
+      if (notePreviewPlayhead != null) notePreviewPlayhead.x = notePreview.x;
+      notePreviewViewportBoundsDirty = true;
+    }
     if (buttonSelectOpponent != null)
     {
       buttonSelectOpponent.x = GRID_X_POS;
